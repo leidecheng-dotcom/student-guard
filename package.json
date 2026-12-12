@@ -1,0 +1,17 @@
+{
+  "name": "student-guard-monorepo",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "dev": "pnpm --filter student-guard-ui tauri dev",
+    "build:win": "pnpm --filter student-guard-ui tauri build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles nsis",
+    "build:win:exe": "cargo zigbuild --release -p student-guard --features custom-protocol --target x86_64-pc-windows-gnu",
+    "check:spec": "openspec validate --all --strict --no-interactive",
+    "test:rust": "cargo test --workspace",
+    "check:rust": "cargo fmt --all --check && cargo clippy --workspace --all-targets -- -D warnings",
+    "test:web": "pnpm --filter student-guard-ui test"
+  },
+  "devDependencies": {
+    "@fission-ai/openspec": "1.1.1"
+  }
+}
