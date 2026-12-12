@@ -43,7 +43,7 @@
 | 禁止时段断网 | opt-in，netsh 切换网卡 | `platform.rs` `set_network` |
 | **不剔除 AFK** | 看电影等无键鼠输入仍计使用（已去除 AFK 剔除） | `scheduler.rs` `tick` |
 | **计时条件** | 仅「学生模式 + 未锁屏 + 未暂停」累计；锁屏/家长模式/暂停均停止计时 | `scheduler.rs` `tick` |
-| **手动暂停** | 顶部 HUD「停止」按钮→全屏遮挡+停计时+静音；「继续」恢复；持久化防重启绕过 | `engine.rs` `show_pause` + `Pause.tsx` + `set_paused` |
+| **手动暂停** | 顶部 HUD「暂停」按钮→全屏遮挡+停计时+静音；「继续」恢复；持久化防重启绕过 | `engine.rs` `show_pause` + `Pause.tsx` + `set_paused` |
 
 ### 4. 剩余时间展示（HUD）
 | 功能 | 说明 | 实现位置 |

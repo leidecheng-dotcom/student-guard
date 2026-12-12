@@ -35,7 +35,7 @@ export default function Hud() {
     <div className="hud">
       <span className="hud-label">{label}</span>
       <span className={low ? "hud-value low" : "hud-value"}>{text}</span>
-      <button className="hud-stop" title="停止：锁定遮挡、暂停计时、静音；点继续恢复" onClick={() => api.setPaused(true)}>⏸ 停止</button>
+      <button className="hud-stop" title="暂停：锁定遮挡、暂停计时、静音；点继续恢复" onClick={() => api.setPaused(true)}>⏸ 暂停</button>
     </div>
   );
 }
