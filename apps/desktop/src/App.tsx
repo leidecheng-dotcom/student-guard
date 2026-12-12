@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { listen } from "@tauri-apps/api/event";
 import { desktopDir, join } from "@tauri-apps/api/path";
-import { open } from "@tauri-apps/plugin-dialog";
+import { open, ask, message } from "@tauri-apps/plugin-dialog";
 import { api, fmtTs, type Config, type EnforceEvent, type Proc, type ShotRecord, type Status, type UrlRecord, type Version } from "./api";
-import { appCategory, appLabel, sortApps } from "./appNames";
+import { appCategory, appLabel, sortApps, CATEGORY_NAMES } from "./appNames";
 
 type Tab = "status" | "apps" | "time" | "urls" | "shots" | "settings";
 const DAYS = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
@@ -43,8 +43,18 @@ export default function App() {
     api.getStatus().then(setStatus);
     api.hasPassword().then(setNeedPw);
     const un = listen<Status>("guard://status", (e) => setStatus(e.payload));
+    // 每次打开管理面板（托盘/热键/单实例）须重新验证密码，清除已解锁状态。
+    const unPanel = listen("guard://show-panel", () => {
+      setAuthed(false);
+      setCfg(null);
+      setTab("status");
+      setPw("");
+      setErr("");
+      api.hasPassword().then(setNeedPw);
+    });
     return () => {
       un.then((f) => f());
+      unPanel.then((f) => f());
     };
   }, []);
 
@@ -233,6 +243,7 @@ function StatusTab() {
 function ProcessPicker({ cfg, save }: { cfg: Config; save: (c: Config) => Promise<void> }) {
   const [procs, setProcs] = useState<Proc[]>([]);
   const [kw, setKw] = useState("");
+  const [cat, setCat] = useState("全部");
   const [target, setTarget] = useState<"whitelist" | "denylist">("whitelist");
   const load = useCallback(async () => setProcs(await api.listProcesses()), []);
   useEffect(() => {
@@ -243,7 +254,7 @@ function ProcessPicker({ cfg, save }: { cfg: Config; save: (c: Config) => Promis
   const list = target === "whitelist" ? cfg.whitelist : cfg.denylist;
   const k = kw.trim().toLowerCase();
   const filtered = procs.filter((p) => !k || p.name.toLowerCase().includes(k) || appLabel(p.name).toLowerCase().includes(k));
-  const uniq = sortApps(Array.from(new Set(filtered.map((p) => p.name))));
+  const uniq = sortApps(Array.from(new Set(filtered.map((p) => p.name)))).filter((n) => cat === "全部" || appCategory(n) === cat);
   function toggle(name: string) {
     const next = list.includes(name) ? list.filter((x) => x !== name) : [...list, name];
     save(target === "whitelist" ? { ...cfg, whitelist: next } : { ...cfg, denylist: next });
@@ -260,7 +271,7 @@ function ProcessPicker({ cfg, save }: { cfg: Config; save: (c: Config) => Promis
   async function addActive() {
     const a = await api.getActiveApp();
     if (a) addName(a);
-    else alert("未检测到当前活动应用");
+    else await message("未检测到当前活动应用", { title: "StudentGuard", kind: "warning" });
   }
   return (
     <div className="card">
@@ -271,6 +282,10 @@ function ProcessPicker({ cfg, save }: { cfg: Config; save: (c: Config) => Promis
           <option value="denylist">加入黑名单</option>
         </select>
         <input type="text" placeholder="搜索应用名 / 进程名" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <select value={cat} onChange={(e) => setCat(e.target.value)}>
+          <option value="全部">全部分类</option>
+          {CATEGORY_NAMES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
         <button className="btn ghost" onClick={load}>刷新</button>
       </div>
       <div className="row">
@@ -280,7 +295,7 @@ function ProcessPicker({ cfg, save }: { cfg: Config; save: (c: Config) => Promis
       </div>
       <div className="row">
         <button className="btn ghost" onClick={() => save(target === "whitelist" ? { ...cfg, whitelist: Array.from(new Set([...list, ...uniq])) } : { ...cfg, denylist: Array.from(new Set([...list, ...uniq])) })}>全选当前</button>
-        <button className="btn danger" onClick={() => { if (confirm(`清空${target === "whitelist" ? "白" : "黑"}名单？`)) save(target === "whitelist" ? { ...cfg, whitelist: [] } : { ...cfg, denylist: [] }); }}>清空</button>
+        <button className="btn danger" onClick={async () => { if (await ask(`清空${target === "whitelist" ? "白" : "黑"}名单？`, { title: "StudentGuard", kind: "warning" })) save(target === "whitelist" ? { ...cfg, whitelist: [] } : { ...cfg, denylist: [] }); }}>清空</button>
         <span className="muted">已选 {list.length} · 显示 {uniq.length}</span>
       </div>
       <div className="picker">
@@ -300,17 +315,38 @@ function ProcessPicker({ cfg, save }: { cfg: Config; save: (c: Config) => Promis
 }
 
 function AppList({ items, onRemove }: { items: string[]; onRemove: (name: string) => void }) {
+  const [kw, setKw] = useState("");
+  const [cat, setCat] = useState("全部");
   if (items.length === 0) return <p className="muted">暂无应用，请用下方选择器勾选或手动添加。</p>;
+  const k = kw.trim().toLowerCase();
+  const filtered = sortApps(items).filter((n) => {
+    const matchKw = !k || n.toLowerCase().includes(k) || appLabel(n).toLowerCase().includes(k);
+    const matchCat = cat === "全部" || appCategory(n) === cat;
+    return matchKw && matchCat;
+  });
   return (
-    <div className="applist">
-      {sortApps(items).map((n) => (
-        <div key={n} className="appitem">
-          <span className="appitem-name">{appLabel(n)}</span>
-          <span className="appitem-exe">{n}</span>
-          <span className="appitem-cat">{appCategory(n)}</span>
-          <button className="btn ghost small" onClick={() => onRemove(n)}>移除</button>
-        </div>
-      ))}
+    <div>
+      <div className="row">
+        <input type="text" placeholder="搜索应用名 / 进程名" value={kw} onChange={(e) => setKw(e.target.value)} />
+        <select value={cat} onChange={(e) => setCat(e.target.value)}>
+          <option value="全部">全部分类</option>
+          {CATEGORY_NAMES.map((c) => <option key={c} value={c}>{c}</option>)}
+        </select>
+        <span className="muted">显示 {filtered.length} / {items.length}</span>
+      </div>
+      <div className="appgrid">
+        {filtered.map((n, i) => (
+          <div key={n} className="appcard">
+            <span className="appcard-idx">{i + 1}</span>
+            <span className="appcard-body">
+              <span className="appcard-name">{appLabel(n)}</span>
+              <span className="appcard-exe">{n} · {appCategory(n)}</span>
+            </span>
+            <button className="btn ghost small" onClick={() => onRemove(n)}>移除</button>
+          </div>
+        ))}
+        {filtered.length === 0 && <p className="muted">无匹配应用</p>}
+      </div>
     </div>
   );
 }
@@ -345,13 +381,15 @@ function AppsTab({ cfg, save }: { cfg: Config; save: (c: Config) => Promise<void
       <div className="card">
         <div className="switch"><input type="checkbox" checked={cfg.enforce_whitelist} onChange={(e) => save({ ...cfg, enforce_whitelist: e.target.checked })} /><label>启用白名单模式（学生模式仅允许列表内应用）</label></div>
         <div className="row"><label>宽限期(秒)</label><input type="number" value={cfg.whitelist_grace_sec} onChange={(e) => save({ ...cfg, whitelist_grace_sec: Number(e.target.value) })} /></div>
+        <div className="switch"><input type="checkbox" checked={cfg.enforce_denylist} onChange={(e) => save({ ...cfg, enforce_denylist: e.target.checked })} /><label>启用黑名单模式（终止列表内应用，优先于白名单）</label></div>
+      </div>
+      <ProcessPicker cfg={cfg} save={save} />
+      <div className="card">
         <label>白名单应用（按固定顺序显示）</label>
         <AppList items={cfg.whitelist} onRemove={(n) => remove("whitelist", n)} />
         <ManualAdd onAdd={(n) => add("whitelist", n)} />
       </div>
-      <ProcessPicker cfg={cfg} save={save} />
       <div className="card">
-        <div className="switch"><input type="checkbox" checked={cfg.enforce_denylist} onChange={(e) => save({ ...cfg, enforce_denylist: e.target.checked })} /><label>启用黑名单模式（终止列表内应用，优先于白名单）</label></div>
         <label>黑名单应用（按固定顺序显示）</label>
         <AppList items={cfg.denylist} onRemove={(n) => remove("denylist", n)} />
         <ManualAdd onAdd={(n) => add("denylist", n)} />
@@ -412,7 +450,7 @@ function TimeTab({ cfg, save, status, onSession }: { cfg: Config; save: (c: Conf
           <div className="switch"><input type="checkbox" checked={cfg.disconnect_network} onChange={(e) => save({ ...cfg, disconnect_network: e.target.checked })} /><label>禁止时段自动断网</label></div>
         </div>
         <div className="gridwrap">
-          <div className="gridhead"><span />{Array.from({ length: 24 }, (_, h) => <span key={h}>{h}</span>)}</div>
+          <div className="gridhead"><span className="gridhead-corner" />{Array.from({ length: 24 }, (_, h) => <span key={h} className="gridhead-hour">{h}</span>)}</div>
           {DAYS.map((d, di) => (
             <div className="gridrow" key={d}>
               <span className="gridlabel">{d}</span>
@@ -444,8 +482,8 @@ function UrlsTab() {
           <input type="text" placeholder="按网址/标题过滤" value={kw} onChange={(e) => setKw(e.target.value)} />
           <div className="switch"><input type="checkbox" checked={onlyBlocked} onChange={(e) => setOnlyBlocked(e.target.checked)} /><label>只看违禁</label></div>
           <button className="btn ghost" onClick={load}>刷新</button>
-          <button className="btn ghost" onClick={async () => { const n = await api.exportUrls("studentguard-urls.tsv"); alert(`已导出 ${n} 条`); }}>导出 TSV</button>
-          <button className="btn danger" onClick={async () => { if (confirm("清除全部网址记录？")) { await api.clearUrls(); load(); } }}>清除</button>
+          <button className="btn ghost" onClick={async () => { const n = await api.exportUrls("studentguard-urls.tsv"); await message(`已导出 ${n} 条`, { title: "StudentGuard" }); }}>导出 TSV</button>
+          <button className="btn danger" onClick={async () => { if (await ask("清除全部网址记录？", { title: "StudentGuard", kind: "warning" })) { await api.clearUrls(); load(); } }}>清除</button>
         </div>
         <table>
           <thead><tr><th>时间</th><th>网址</th><th>标题</th><th>浏览器</th><th>违禁</th></tr></thead>
@@ -479,7 +517,7 @@ function ShotsTab() {
     if (!cur) return;
     const dest = await join(await desktopDir(), `studentguard-${cur.ts}.jpg`);
     await api.saveShot(cur.path, dest);
-    alert(`已另存到桌面：${dest}`);
+    await message(`已另存到桌面：${dest}`, { title: "StudentGuard" });
   }
   return (
     <div>
@@ -489,7 +527,7 @@ function ShotsTab() {
           <button className="btn ghost" onClick={load}>刷新</button>
           <button className="btn ghost" onClick={() => setPlaying((p) => !p)}>{playing ? "停止回放" : "幻灯片回放"}</button>
           <button className="btn ghost" onClick={saveCur} disabled={!cur}>另存当前</button>
-          <button className="btn danger" onClick={async () => { if (confirm("清除全部截屏？")) { await api.clearShots(); load(); setIdx(0); } }}>清除</button>
+          <button className="btn danger" onClick={async () => { if (await ask("清除全部截屏？", { title: "StudentGuard", kind: "warning" })) { await api.clearShots(); load(); setIdx(0); } }}>清除</button>
           <span className="muted">{shots.length} 张 {cur ? `· 第 ${idx + 1} 张` : ""}</span>
         </div>
         {cur && <img src={api.fileSrc(cur.path)} style={{ width: "100%", borderRadius: 8 }} onClick={() => setPlaying(false)} />}
@@ -516,7 +554,7 @@ function SettingsTab({ cfg, save, onPwSet }: { cfg: Config; save: (c: Config) =>
         <h2 style={{ fontSize: 15 }}>监护人密码</h2>
         <div className="row">
           <input type="password" placeholder="设置/修改密码" value={pw} onChange={(e) => setPw(e.target.value)} />
-          <button className="btn" onClick={async () => { await api.authSet(pw); setPw(""); onPwSet(); alert("密码已设置"); }}>保存密码</button>
+          <button className="btn" onClick={async () => { await api.authSet(pw); setPw(""); onPwSet(); await message("密码已设置", { title: "StudentGuard" }); }}>保存密码</button>
         </div>
         <p className="muted">所有配置与记录查看均需密码。</p>
       </div>
@@ -534,7 +572,7 @@ function SettingsTab({ cfg, save, onPwSet }: { cfg: Config; save: (c: Config) =>
       <div className="card">
         <h2 style={{ fontSize: 15 }}>截屏</h2>
         <div className="switch"><input type="checkbox" checked={cfg.screenshot_enabled} onChange={(e) => save({ ...cfg, screenshot_enabled: e.target.checked })} /><label>启用定时截屏</label></div>
-        <div className="row"><label>间隔(秒，≥60)</label><input type="number" value={cfg.screenshot_interval_sec} onChange={(e) => save({ ...cfg, screenshot_interval_sec: Math.max(60, Number(e.target.value)) })} /><label>保留(天)</label><input type="number" value={cfg.screenshot_keep_days} onChange={(e) => save({ ...cfg, screenshot_keep_days: Number(e.target.value) })} /></div>
+        <div className="row"><label>间隔(秒，≥10)</label><input type="number" min={10} value={cfg.screenshot_interval_sec} onChange={(e) => save({ ...cfg, screenshot_interval_sec: Math.max(10, Number(e.target.value)) })} /><label>保留(天)</label><input type="number" value={cfg.screenshot_keep_days} onChange={(e) => save({ ...cfg, screenshot_keep_days: Number(e.target.value) })} /></div>
       </div>
       <div className="card">
         <h2 style={{ fontSize: 15 }}>网址记录</h2>

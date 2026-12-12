@@ -63,7 +63,7 @@ fn tick(app: &AppHandle) -> Result<(), String> {
         }
     }
 
-    // 家长模式：暂停管控与监控，隐藏 HUD/锁屏/倒计时，重置关机与缓冲标记。
+    // 家长模式：暂停管控与监控，隐藏 HUD/锁屏/倒计时，重置关机与缓冲标记，恢复声音。
     if cfg.mode == "parent" {
         hide_hud(app);
         hide_lock(app);
@@ -76,13 +76,17 @@ fn tick(app: &AppHandle) -> Result<(), String> {
             .lock_warn_start
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = None;
+        *state.lock_active.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        state.reconcile_mute();
         return Ok(());
     }
-    // 手动暂停：全屏遮挡 + 停止计时（不调度）；遮挡罩显示剩余时间与「继续」按钮，静音由命令处理。
+    // 手动暂停：全屏遮挡 + 停止计时（不调度）；遮挡罩显示剩余时间与「继续」按钮，静音由 reconcile 处理。
     if cfg.paused {
         hide_hud(app);
         hide_lock(app);
         hide_countdown(app);
+        *state.lock_active.lock().unwrap_or_else(|e| e.into_inner()) = false;
+        state.reconcile_mute();
         if !headless {
             show_pause(app);
         }
@@ -122,6 +126,7 @@ fn tick(app: &AppHandle) -> Result<(), String> {
         .unwrap()
         .tick(&cfg, chrono::Local::now());
     let _ = app.emit("guard://decision", &decision);
+    let mut locked_now = false;
     match decision.action {
         Action::Lock => {
             if !headless {
@@ -141,9 +146,10 @@ fn tick(app: &AppHandle) -> Result<(), String> {
                     hide_lock(app);
                     show_countdown(app, warn_sec - elapsed, &decision.reason);
                 } else {
-                    // 缓冲结束 → 正式锁屏。
+                    // 缓冲结束 → 正式锁屏（锁屏后静音）。
                     hide_countdown(app);
                     show_lock(app, &decision.reason, decision.break_remaining_sec);
+                    locked_now = true;
                 }
             }
         }
@@ -178,6 +184,9 @@ fn tick(app: &AppHandle) -> Result<(), String> {
             }
         }
     }
+    // 锁屏状态收敛：正式锁屏→静音；解除（允许/缓冲/家长/暂停）→按暂停状态决定是否恢复。
+    *state.lock_active.lock().unwrap_or_else(|e| e.into_inner()) = locked_now;
+    state.reconcile_mute();
 
     record_usage(app, &state);
     maybe_screenshot(app, &state, &cfg);
@@ -281,7 +290,7 @@ fn maybe_screenshot(app: &AppHandle, state: &AppState, cfg: &guard_core::types::
     if !cfg.screenshot_enabled {
         return;
     }
-    let interval = cfg.screenshot_interval_sec.max(60);
+    let interval = cfg.screenshot_interval_sec.max(10);
     let mut last = state.last_shot.lock().unwrap_or_else(|e| e.into_inner());
     if last.is_some_and(|t| t.elapsed().as_secs() < interval) {
         return;

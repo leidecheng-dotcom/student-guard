@@ -14,6 +14,9 @@ const CAT_NAMES: Record<Cat, string> = {
   6: "其他",
 };
 
+/** 分类名列表（固定顺序，供筛选下拉用）。 */
+export const CATEGORY_NAMES: string[] = Object.values(CAT_NAMES);
+
 // exe 基名（小写、去 .exe）→ [友好名, 分类]
 const APP_MAP: Record<string, [string, Cat]> = {
   // 学习办公

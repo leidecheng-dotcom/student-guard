@@ -29,8 +29,10 @@ pub struct AppState {
     pub hosts_sig: Mutex<String>,
     /// 超时锁屏缓冲倒计时起点（None=未在缓冲；Some=大字倒计时进行中）。
     pub lock_warn_start: Mutex<Option<Instant>>,
-    /// 暂停时由本程序静音（恢复时据此取消静音，避免误改用户原音量状态）。
+    /// 暂停/锁屏时由本程序静音（解除时据此取消静音，避免误改用户原音量状态）。
     pub muted_by_us: Mutex<bool>,
+    /// 正式锁屏是否生效（缓冲倒计时期间为 false；锁屏或暂停任一即静音）。
+    pub lock_active: Mutex<bool>,
 }
 
 impl AppState {
@@ -51,6 +53,7 @@ impl AppState {
             hosts_sig: Mutex::new(String::new()),
             lock_warn_start: Mutex::new(None),
             muted_by_us: Mutex::new(false),
+            lock_active: Mutex::new(false),
         }
     }
 
@@ -71,5 +74,24 @@ impl AppState {
 
     pub fn set_unlocked(&self, v: bool) {
         *self.unlocked.lock().unwrap_or_else(|e| e.into_inner()) = v;
+    }
+
+    /// 收敛系统静音：正式锁屏或手动暂停任一生效即静音，两者均解除才恢复声音。
+    /// 仅切换由本程序引起的静音（`muted_by_us`），避免误改用户原音量状态；
+    /// 锁屏与暂停共用此标记，避免重复切换导致音量状态错乱。无头测试模式不动音量。
+    pub fn reconcile_mute(&self) {
+        if self.headless {
+            return;
+        }
+        let want = self.snapshot_config().paused
+            || *self.lock_active.lock().unwrap_or_else(|e| e.into_inner());
+        let mut muted = self.muted_by_us.lock().unwrap_or_else(|e| e.into_inner());
+        if want && !*muted {
+            crate::platform::set_mute(true);
+            *muted = true;
+        } else if !want && *muted {
+            crate::platform::set_mute(false);
+            *muted = false;
+        }
     }
 }

@@ -281,16 +281,64 @@ pub fn set_network(enabled: bool) -> bool {
     }
 }
 
-/// 切换系统静音（发送音量静音键 VK_VOLUME_MUTE）。暂停时静音、恢复时再切换回。
-pub fn toggle_mute() {
+/// 绝对设置系统静音（COM `IAudioEndpointVolume.SetMute`）。
+/// 用绝对状态而非静音键翻转：无论系统当前是否静音都能正确置位，避免「已静音再翻转反而取消静音」。
+pub fn set_mute(mute: bool) {
     #[cfg(windows)]
     {
-        let script = "Add-Type -Name K -Namespace W -MemberDefinition '[DllImport(\"user32.dll\")] public static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, int dwExtraInfo);'; [W.K]::keybd_event(0xAD,0,0,0); [W.K]::keybd_event(0xAD,0,2,0)";
+        let flag = if mute { "$true" } else { "$false" };
+        let script = format!(
+            "Add-Type -TypeDefinition '{cs}'; [A]::Set({flag})",
+            cs = MUTE_CS
+        );
         let _ = std::process::Command::new("powershell")
-            .args(["-NoProfile", "-Command", script])
+            .args(["-NoProfile", "-Command", &script])
             .output();
     }
+    #[cfg(not(windows))]
+    let _ = mute;
 }
+
+/// C# COM 互操作：取默认渲染端点的 `IAudioEndpointVolume` 并 `SetMute`（仅声明到 SetMute 的 vtable）。
+#[cfg(windows)]
+const MUTE_CS: &str = r#"
+using System;
+using System.Runtime.InteropServices;
+[Guid("5CDF2C82-841E-4546-9722-0CF74078229A"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IAudioEndpointVolume {
+  int RegisterControlChangeNotify(IntPtr n);
+  int UnregisterControlChangeNotify(IntPtr n);
+  int GetChannelCount(out uint c);
+  int SetMasterVolumeLevel(float l, Guid g);
+  int SetMasterVolumeLevelScalar(float l, Guid g);
+  int GetMasterVolumeLevel(out float l);
+  int GetMasterVolumeLevelScalar(out float l);
+  int SetChannelVolumeLevel(uint c, float l, Guid g);
+  int SetChannelVolumeLevelScalar(uint c, float l, Guid g);
+  int GetChannelVolumeLevel(uint c, out float l);
+  int GetChannelVolumeLevelScalar(uint c, out float l);
+  int SetMute([MarshalAs(UnmanagedType.Bool)] bool m, Guid g);
+}
+[Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IMMDevice {
+  int Activate(ref Guid iid, uint clsctx, IntPtr p, [MarshalAs(UnmanagedType.IUnknown)] out object o);
+}
+[Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+public interface IMMDeviceEnumerator {
+  int EnumAudioEndpoints(int dataFlow, uint stateMask, out IntPtr devices);
+  int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice dev);
+}
+[ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")] public class MMDeviceEnumerator {}
+public static class A {
+  public static void Set(bool m) {
+    var e = (IMMDeviceEnumerator)(new MMDeviceEnumerator());
+    IMMDevice d; e.GetDefaultAudioEndpoint(0, 1, out d);
+    Guid iid = typeof(IAudioEndpointVolume).GUID; object o;
+    d.Activate(ref iid, 1, IntPtr.Zero, out o);
+    var v = (IAudioEndpointVolume)o; v.SetMute(m, Guid.Empty);
+  }
+}
+"#;
 
 #[cfg(windows)]
 const HOSTS_BEGIN: &str = "# StudentGuard block begin";

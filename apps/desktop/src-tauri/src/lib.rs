@@ -13,6 +13,8 @@ use tauri::{Emitter, Manager};
 use tauri_plugin_global_shortcut::{Code, GlobalShortcutExt, Modifiers, Shortcut, ShortcutState};
 
 fn show_main(app: &tauri::AppHandle) {
+    // 每次打开管理面板都重置解锁会话：须重新输入监护人密码，防止他人趁已解锁面板随意改配置。
+    app.state::<AppState>().set_unlocked(false);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.show();
         let _ = w.set_focus();
@@ -160,6 +162,8 @@ pub fn run(headless: bool) {
                 if window.label() == "main" {
                     api.prevent_close();
                     let _ = window.hide();
+                    // 面板隐藏即锁定会话，下次打开须重新验证密码。
+                    window.app_handle().state::<AppState>().set_unlocked(false);
                 }
             }
         })

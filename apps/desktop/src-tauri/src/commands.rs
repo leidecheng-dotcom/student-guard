@@ -196,15 +196,8 @@ pub fn set_paused(state: State<AppState>, paused: bool) -> Result<Config, String
     );
     *state.config.lock().unwrap_or_else(|e| e.into_inner()) = cfg.clone();
     drop(store);
-    // 静音/恢复声音：仅切换由本程序引起的静音，避免误改用户原音量状态。
-    let mut muted = state.muted_by_us.lock().unwrap_or_else(|e| e.into_inner());
-    if paused && !*muted {
-        crate::platform::toggle_mute();
-        *muted = true;
-    } else if !paused && *muted {
-        crate::platform::toggle_mute();
-        *muted = false;
-    }
+    // 静音/恢复声音：与锁屏共用收敛逻辑（锁屏或暂停任一即静音，均解除才恢复）。
+    state.reconcile_mute();
     Ok(cfg)
 }
 
