@@ -1,0 +1,30 @@
+# 构建产物
+target/
+node_modules/
+dist/
+*.exe
+*.pdb
+
+# 本地数据 / 密钥
+*.db
+*.db-shm
+*.db-wal
+*.log
+.env
+.env.*
+
+# 本地代理 / 编辑器配置
+.claude/
+.agents/
+.vscode/
+.idea/
+.DS_Store
+
+# 参考软件逆向证据与手册页（版权材料，仅本地留存，不公开）
+docs/research/
+docs/00-research-findings.md
+docs/05-feature-gap-analysis.md
+
+# 临时验收产物
+scripts/*.json
+*.png.tmp
