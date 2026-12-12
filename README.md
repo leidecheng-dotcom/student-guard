@@ -167,8 +167,6 @@ openspec validate --all --strict
 | 文档 | 内容 |
 |------|------|
 | [docs/07-acceptance-report.md](docs/07-acceptance-report.md) | **功能清单 + 测试验收报告（含截图）+ 维护参考** |
-| docs/00-research-findings.md | 参考软件调研 |
-| docs/05-gap-analysis.md | 手册对照差距分析 |
 | docs/06-logic-review.md | 使用逻辑审查与漏洞修复 |
 | openspec/changes/ | 规格驱动变更（提案/spec/design/tasks） |
 
