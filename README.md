@@ -1,6 +1,6 @@
 # StudentGuard · 学生模式管控
 
-> 版本 **v0.1.0** · Windows 桌面应用 · Tauri 2 + Rust + React/TS + SQLite
+> 版本 **v0.2.0** · Windows 桌面应用 · Tauri 2 + Rust + React/TS + SQLite
 > 程序内顶栏显示 `版本号 · 构建时间（到分钟）`，便于识别构建与升级比对。
 
 借鉴「展翅鸟家长控制」的**功能设计**与 ActivityWatch 的数据模型，**完全自建实现**的 Windows 学生模式管控应用。复用成熟 crate，exe 体积小、性能好；OpenSpec 驱动设计/开发/测试验收。
@@ -9,7 +9,7 @@
 
 ---
 
-## 一、功能清单（v0.1.0）
+## 一、功能清单（v0.2.0）
 
 ### 1. 双模式与门禁
 - **家长模式 / 学生模式**：家长配置、学生受控；模式持久化，重启恢复。
@@ -157,7 +157,7 @@ openspec validate --all --strict
 
 ## 六、版本与升级
 
-- 版本号见 `apps/desktop/src-tauri/Cargo.toml` 与 `tauri.conf.json`（当前 **0.1.0**）。
+- 版本号见 `apps/desktop/src-tauri/Cargo.toml` 与 `tauri.conf.json`（当前 **0.2.0**）。
 - 构建时间（到分钟）由 `build.rs` 嵌入 `BUILD_TIMESTAMP`，程序顶栏显示 `v版本 · 构建时间`。
 - 升级流程：改版本号 → 重编 NSIS → 测试机静默安装（`/S`）→ 顶栏核对构建时间。
 - 变更日志见 [CHANGELOG.md](CHANGELOG.md)。

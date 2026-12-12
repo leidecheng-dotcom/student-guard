@@ -1,7 +1,7 @@
 {
   "name": "student-guard-monorepo",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "scripts": {
     "dev": "pnpm --filter student-guard-ui tauri dev",
     "build:win": "pnpm --filter student-guard-ui tauri build --target x86_64-pc-windows-msvc --runner cargo-xwin --bundles nsis",
@@ -13,5 +13,8 @@
   },
   "devDependencies": {
     "@fission-ai/openspec": "1.1.1"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": ["esbuild", "@fission-ai/openspec"]
   }
 }
