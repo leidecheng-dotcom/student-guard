@@ -1,4 +1,5 @@
 //! 应用共享状态。
+use chrono::{DateTime, Local};
 use guard_core::scheduler::Scheduler;
 use guard_core::types::Config;
 use guard_store::Store;
@@ -33,6 +34,9 @@ pub struct AppState {
     pub muted_by_us: Mutex<bool>,
     /// 正式锁屏是否生效（缓冲倒计时期间为 false；锁屏或暂停任一即静音）。
     pub lock_active: Mutex<bool>,
+    /// 计时冻结锚点：进入暂停/家长模式的时刻。恢复时把冻结时长补回单次截止时间，
+    /// 使单次倒计时在暂停/家长期间不走（None=正在计时）。
+    pub frozen_since: Mutex<Option<DateTime<Local>>>,
 }
 
 impl AppState {
@@ -54,6 +58,7 @@ impl AppState {
             lock_warn_start: Mutex::new(None),
             muted_by_us: Mutex::new(false),
             lock_active: Mutex::new(false),
+            frozen_since: Mutex::new(None),
         }
     }
 

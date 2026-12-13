@@ -23,8 +23,43 @@ pub fn spawn(app: AppHandle) {
 
 fn tick(app: &AppHandle) -> Result<(), String> {
     let state = app.state::<AppState>();
-    let cfg = state.snapshot_config();
+    let mut cfg = state.snapshot_config();
     let headless = state.headless;
+    let now = chrono::Local::now();
+
+    // 计时冻结：暂停或家长模式期间，单次倒计时暂停。进入冻结记录锚点；
+    // 离开冻结时把冻结时长补回 session_end_ts（重启安全，仅切换时写一次库）。
+    let frozen = cfg.paused || cfg.mode == "parent";
+    let frozen_ref = {
+        let mut fa = state.frozen_since.lock().unwrap_or_else(|e| e.into_inner());
+        if frozen {
+            if fa.is_none() {
+                *fa = Some(now);
+            }
+            *fa
+        } else {
+            let start = fa.take();
+            drop(fa);
+            if let Some(start) = start {
+                let lost = (now - start).num_seconds().max(0);
+                if cfg.session_end_ts > 0 && lost > 0 {
+                    cfg.session_end_ts += lost;
+                    if let Ok(store) = state.store.lock() {
+                        let _ = store.save_config(&cfg);
+                    }
+                    *state.config.lock().unwrap_or_else(|e| e.into_inner()) = cfg.clone();
+                }
+            }
+            None
+        }
+    };
+    // 冻结期间用锚点计算剩余（保持不变）；正常计时用当前时刻。
+    let session_remaining_sec = if cfg.session_end_ts > 0 {
+        let ref_now = frozen_ref.unwrap_or(now);
+        Some((cfg.session_end_ts - ref_now.timestamp()).max(0))
+    } else {
+        None
+    };
 
     let used = state
         .scheduler
@@ -37,7 +72,7 @@ fn tick(app: &AppHandle) -> Result<(), String> {
             "mode": cfg.mode,
             "used_minutes": used,
             "remaining_minutes": guard_core::remaining_minutes(&cfg, used),
-            "session_remaining_sec": guard_core::session_remaining_sec(&cfg, &chrono::Local::now()),
+            "session_remaining_sec": session_remaining_sec,
         }),
     );
 
@@ -99,7 +134,7 @@ fn tick(app: &AppHandle) -> Result<(), String> {
 
     // 禁止时段断网（opt-in，仅状态翻转时切换网卡）。
     if cfg.disconnect_network && !headless {
-        let allowed = guard_core::allowed_now(&cfg, &chrono::Local::now());
+        let allowed = guard_core::allowed_now(&cfg, &now);
         let mut nd = state.net_disabled.lock().unwrap_or_else(|e| e.into_inner());
         if !allowed && !*nd && platform::set_network(false) {
             *nd = true;
@@ -120,11 +155,7 @@ fn tick(app: &AppHandle) -> Result<(), String> {
 
     enforce_processes(app, &state, &cfg, headless);
 
-    let decision = state
-        .scheduler
-        .lock()
-        .unwrap()
-        .tick(&cfg, chrono::Local::now());
+    let decision = state.scheduler.lock().unwrap().tick(&cfg, now);
     let _ = app.emit("guard://decision", &decision);
     let mut locked_now = false;
     match decision.action {

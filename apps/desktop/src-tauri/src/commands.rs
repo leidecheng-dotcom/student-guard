@@ -50,11 +50,20 @@ pub fn get_status(state: State<AppState>) -> StatusDto {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .used_minutes();
+    // 单次剩余与广播一致：暂停/家长期间按冻结锚点，剩余保持不变。
+    let now = chrono::Local::now();
+    let frozen_ref = *state.frozen_since.lock().unwrap_or_else(|e| e.into_inner());
+    let session_remaining_sec = if cfg.session_end_ts > 0 {
+        let ref_now = frozen_ref.unwrap_or(now);
+        Some((cfg.session_end_ts - ref_now.timestamp()).max(0))
+    } else {
+        None
+    };
     StatusDto {
         mode: cfg.mode.clone(),
         used_minutes: used,
         remaining_minutes: guard_core::remaining_minutes(&cfg, used),
-        session_remaining_sec: guard_core::session_remaining_sec(&cfg, &chrono::Local::now()),
+        session_remaining_sec,
     }
 }
 
