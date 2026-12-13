@@ -165,6 +165,9 @@ pub fn set_session(state: State<AppState>, minutes: u32) -> Result<Config, Strin
         .lock_warn_start
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = None;
+    // 重设单次截止时间后清空冻结锚点，避免用旧的暂停/家长锚点把会话起点前的
+    // 冻结时长误补进 deadline（否则单次时长被悄悄放大）。下一 tick 会按当前态重新锚定。
+    *state.frozen_since.lock().unwrap_or_else(|e| e.into_inner()) = None;
     Ok(cfg)
 }
 
@@ -183,6 +186,8 @@ pub fn clear_session(state: State<AppState>) -> Result<Config, String> {
         .lock_warn_start
         .lock()
         .unwrap_or_else(|e| e.into_inner()) = None;
+    // 取消会话同样清空冻结锚点，避免残留锚点影响后续会话计时。
+    *state.frozen_since.lock().unwrap_or_else(|e| e.into_inner()) = None;
     Ok(cfg)
 }
 
